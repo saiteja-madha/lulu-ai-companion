@@ -2,24 +2,28 @@
 
 A macOS companion for Objective-See LuLu. It reads the focused LuLu alert and shows an AI recommendation in a notch-style panel. You make firewall decisions in LuLu.
 
-![LuLu AI Companion showing an Allow recommendation above the focused LuLu alert](docs/screenshots/focused-alert.png)
+This was built as a quick prototype to see whether AI recommendations could help with LuLu alerts. Feel free to try it using the steps below. Hopefully, LuLu adds something like this someday.
 
-<details>
-<summary>History, Settings, and menu bar screenshots</summary>
+## Screenshots
 
-**History** — Browse recommendations and inspect the suggested scope, duration, and evidence.
-
-![History with an Allow recommendation selected](docs/screenshots/history.png)
-
-**Settings** — Choose a provider and manage research, privacy, and notifications.
-
-![Settings with the account email replaced by Connected](docs/screenshots/settings.png)
-
-**Menu bar** — Open History or Settings.
-
-![macOS desktop with the LuLu AI Companion menu open, showing History, Settings, and Quit](docs/screenshots/menu-bar.png)
-
-</details>
+<table>
+<tr>
+<th scope="col">Focused alert</th>
+<th scope="col">Menu bar</th>
+</tr>
+<tr>
+<td><a href="docs/screenshots/focused-alert.png"><img src="docs/screenshots/focused-alert.png" width="280" alt="Companion recommendation above the focused LuLu alert"></a></td>
+<td><a href="docs/screenshots/menu-bar.png"><img src="docs/screenshots/menu-bar-preview.png" width="280" alt="macOS desktop with a magnified view of the open Companion menu"></a></td>
+</tr>
+<tr>
+<th scope="col">History</th>
+<th scope="col">Settings</th>
+</tr>
+<tr>
+<td><a href="docs/screenshots/history.png"><img src="docs/screenshots/history.png" width="280" alt="History with an Allow recommendation selected"></a></td>
+<td><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="280" alt="Settings for the AI provider, research privacy, and monitoring"></a></td>
+</tr>
+</table>
 
 ## Getting started
 
