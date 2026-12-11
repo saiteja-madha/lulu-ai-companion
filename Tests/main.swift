@@ -9,6 +9,17 @@ assert(approvedAction([a],key:k,now:now.addingTimeInterval(11)) == nil)
 assert(approvedAction([a],key:nil,now:now) == nil)
 assert(c.researchable)
 for host in ["127.0.0.1","2606:4700::1","home.local","machine.tail.ts.net","localhost","a.internal","bad.com/path"] { let x = Connection(name:c.name,path:c.path,pid:c.pid,endpoint:host,ip:c.ip,port:c.port,timestamp:c.timestamp); assert(!x.researchable) }
+for ip in ["10.0.0.1", "192.0.2.1", "192.88.99.1", "fd00::1", "2001:db8::1", "invalid"] {
+    let hostnameAlert = Connection(name: c.name, path: c.path, pid: c.pid, endpoint: "service.example.com",
+                                   ip: ip, port: c.port, timestamp: c.timestamp)
+    assert(!hostnameAlert.researchable)
+    let literalAlert = Connection(name: c.name, path: c.path, pid: c.pid, endpoint: ip,
+                                  ip: ip, port: c.port, timestamp: c.timestamp)
+    assert(literalAlert.publicResearchIP == nil)
+}
+let publicIPAlert = Connection(name: c.name, path: c.path, pid: c.pid, endpoint: c.ip,
+                               ip: c.ip, port: c.port, timestamp: c.timestamp)
+assert(!publicIPAlert.researchable && publicIPAlert.publicResearchIP == c.ip)
 let d = try decodeAdvice("{\"action\":\"block\",\"reason\":\"Telemetry\",\"category\":\"Diagnostics\",\"regex\":null}",sources:["https://example.com","http://bad.com"])
 assert(d.action == .block && d.sources == ["https://example.com"])
 do { _ = try decodeAdvice("{\"action\":\"execute\"}",sources:[]); fatalError("Accepted malformed response") } catch {}

@@ -2,6 +2,25 @@
 
 A macOS companion for Objective-See LuLu. It reads the focused LuLu alert and shows an AI recommendation in a notch-style panel. You make firewall decisions in LuLu.
 
+![LuLu AI Companion showing an Allow recommendation above the focused LuLu alert](docs/screenshots/focused-alert.png)
+
+<details>
+<summary>History, Settings, and menu bar screenshots</summary>
+
+**History** — Browse recommendations and inspect the suggested scope, duration, and evidence.
+
+![History with an Allow recommendation selected](docs/screenshots/history.png)
+
+**Settings** — Choose a provider and manage research, privacy, and notifications.
+
+![Settings with the account email replaced by Connected](docs/screenshots/settings.png)
+
+**Menu bar** — Open History or Settings.
+
+![macOS desktop with the LuLu AI Companion menu open, showing History, Settings, and Quit](docs/screenshots/menu-bar.png)
+
+</details>
+
 ## Getting started
 
 Requires macOS 13 or later, LuLu, and the Xcode Command Line Tools.
@@ -10,11 +29,13 @@ Requires macOS 13 or later, LuLu, and the Xcode Command Line Tools.
 2. Follow onboarding to grant Accessibility and configure an AI provider. Notifications are optional.
 3. Enable automatic research if you want to send eligible connection details to your chosen provider. Focus a LuLu alert to see its research status or recommendation.
 
-The build script clears the Companion's Accessibility entry before launch. Re-enable it in **System Settings → Privacy & Security → Accessibility** after rebuilding. The app is signed ad hoc by default. To use an existing signing identity, set `LULU_SIGNING_IDENTITY` when running the script.
+To keep the Accessibility grant across code changes, use the same Apple Development signing identity for each build. Run `security find-identity -v -p codesigning` to find its hash, then build with `LULU_SIGNING_IDENTITY='<identity hash>' bash build.command`. To reuse the identity automatically, save its hash as the only line in the ignored `.lulu-signing-identity` file at the repository root. An explicit `LULU_SIGNING_IDENTITY` overrides that file. After switching from ad hoc signing, you may need to grant Accessibility once in **System Settings → Privacy & Security → Accessibility**. The default ad hoc signature can change when the code changes, so macOS may ask again.
+
+Use `LULU_RESET_ACCESSIBILITY=1 bash build.command` when you want to clear the Companion's grant for permission testing.
 
 ## Providers
 
-Choose OpenAI, Gemini, Anthropic, or OpenRouter with an API key, or try the **ChatGPT subscription** preview. For ChatGPT, select **Continue with ChatGPT**, finish sign-in in your browser, and choose an available model. Subscription access and API-key billing are separate.
+Choose OpenAI, Gemini, Anthropic, or OpenRouter with an API key, or try the **ChatGPT subscription** preview. For ChatGPT, select **Sign in with ChatGPT…**, finish sign-in in your browser, and choose an available model. Subscription access and API-key billing are separate.
 
 If LuLu prompts for the Companion's own requests, review the destination for your selected provider:
 
@@ -31,18 +52,20 @@ Model availability and web research vary by provider and account.
 ## Using the Companion
 
 - The expanded notch follows the focused LuLu alert. It shows the destination, recommendation, reasoning, and any suggested scope and duration. **Full report** shows the complete reasoning and available sources.
-- The menu bar opens **History** and **Settings**. History records AI recommendations. A recommendation notification opens the corresponding alert details.
+- Open **History** or **Settings** from the shield icon in the menu bar. Search History by app or destination, or filter by **Allow**, **Review**, **Block**, or **Error**. Select an entry to see the report and sources.
+- If research fails, use **Retry research** while the matching LuLu alert is still open and automatic research is enabled. A recommendation notification opens the corresponding alert details.
+- A displayed **Manual regex** can be copied for a rule you create separately in LuLu. The suggested duration applies to the alert recommendation.
 - Pause monitoring in Settings to stop starting new research requests. When the LuLu alert closes, its panel and notification are cleared.
 
 ## Privacy and local data
 
-Automatic research is off by default. When enabled, research sends the app display name, public-looking hostname, and port/protocol to the selected provider. IP-only and private-looking destinations are excluded. Source links are provider-reported. A recommendation without supporting sources may require review.
+Automatic research is off by default. When enabled, research sends the app display name, public-looking hostname, and port/protocol to the selected provider. If Include public IP alerts is enabled (the default), IP-only alerts with a public destination send the full process name and destination IP to the selected provider. Private or special-use addresses and private-looking hostnames stay local. Alerts excluded from cloud research can show local IP and process signature information. Source links come from provider citation metadata. Without supporting sources, the Companion shows **Review**.
 
 Credentials are stored in Keychain. The local SQLite store retains up to 1,000 history entries and caches recommendations for 24 hours. Each app session allows up to 40 research requests.
 
 ## Troubleshooting
 
-Open **Settings → Diagnostics → Open Logs Explorer** to investigate sign-in, provider, or response parsing issues. The explorer retains the latest 500 diagnostic events locally. Review copied diagnostics before sharing them.
+Open **Settings → Maintenance → View Logs…** to investigate sign-in, provider, or response parsing issues. The explorer retains the latest 500 diagnostic events locally. Review copied diagnostics before sharing them.
 
 **Known issue:** The notch description can show a raw Markdown citation and repeat the same source as a clickable link in the footer. Example: an EA background-service alert displayed both a raw `[help.ea.com](https://…)` citation and the footer link.
 

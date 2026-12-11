@@ -40,7 +40,17 @@ struct LiveAlert: Identifiable {
     let id: UUID
     let window: AXUIElement
     let connection: Connection
+    let localReview: String?
 }
+
+private func localReviewEvidence(_ connection: Connection) -> String {
+    let signature = signingFingerprint(connection)
+        .flatMap { $0.split(separator: ":").first }
+        .map { "Signature verified (Team ID \($0))." }
+        ?? "Process signature could not be verified."
+    return "\(destinationScope(connection.ip).label) \(signature) Destination ownership and purpose are unverified."
+}
+
 func luluRoot() -> AXUIElement? {
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.objective-see.lulu.app")
     guard apps.count == 1, let app = apps.first else { return nil }
@@ -55,7 +65,8 @@ func scanAlerts(previous: [LiveAlert]) -> (items: [LiveAlert], unreadable: Int) 
         // Never manipulate an unreadable alert automatically. Expand details manually if needed.
         guard let c = snapshot(w) else { unreadable += 1; continue }
         let old = previous.first { CFEqual($0.window,w) && $0.connection == c }
-        items.append(LiveAlert(id: old?.id ?? UUID(), window: w, connection: c))
+        let localReview = old?.localReview ?? (c.researchable ? nil : localReviewEvidence(c))
+        items.append(LiveAlert(id: old?.id ?? UUID(), window: w, connection: c, localReview: localReview))
     }
     return (items,unreadable)
 }

@@ -122,14 +122,14 @@ private struct AlertNotchView: View {
     private var advice: Advice? { companion.advice[alert.id] }
     private var status: String {
         if companion.researchFailures.contains(alert.id) { return "Failed" }
-        if let advice { return advice.modelVerdict.rawValue.capitalized }
+        if let advice { return advice.action.rawValue.capitalized }
         if companion.busy.contains(alert.id) { return "Researching…" }
-        if !alert.connection.researchable { return "Review" }
+        if !companion.canResearch(alert.connection) { return "Review" }
         return companion.researchStatus(for: alert).hasPrefix("Queued") ? "Queued" : "Waiting"
     }
     private var statusColor: Color {
         if companion.researchFailures.contains(alert.id) { return .orange }
-        return advice.map { verdictColor($0.modelVerdict) } ?? .secondary
+        return advice.map { verdictColor($0.action) } ?? .secondary
     }
 
     var body: some View {
@@ -168,15 +168,17 @@ private struct AlertNotchView: View {
                 .lineLimit(1)
             if let advice {
                 Text(advice.reason)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(advice.reason)
-                if advice.modelVerdict != .review {
+                if advice.action != .review {
                     Divider()
                     HStack {
                         ruleDetail("Suggested scope", "Remote Endpoint")
                         ruleDetail("Suggested duration", advice.duration?.label ?? "Once (default)")
                     }
+                    SuggestedRegex(advice: advice, compact: true)
                 }
                 Divider()
                 HStack {
@@ -200,6 +202,9 @@ private struct AlertNotchView: View {
                         report(advice)
                     }
                 }
+            } else if !companion.canResearch(alert.connection), let evidence = alert.localReview {
+                Text(evidence)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(companion.researchStatus(for: alert))
             }
@@ -222,7 +227,14 @@ private struct AlertNotchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Full report").font(.headline)
+                SuggestedRegex(advice: advice)
                 Text(advice.reason).textSelection(.enabled)
+                if let report = advice.report {
+                    ForEach(report.sections, id: \.0) { section in
+                        Text(section.0).font(.headline)
+                        Text(section.1).textSelection(.enabled)
+                    }
+                }
                 if advice.sources.isEmpty {
                     Text("No supporting sources returned.").foregroundStyle(.secondary)
                 }

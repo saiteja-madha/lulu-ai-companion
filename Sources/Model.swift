@@ -25,9 +25,17 @@ import UserNotifications
     private var announced:Set<UUID> = []
     var pending:[LiveAlert] { alerts }
     @Published var autoResearch = false { didSet { UserDefaults.standard.set(autoResearch,forKey:"autoResearch") } }
+    @Published var researchPublicIPs = UserDefaults.standard.object(forKey: "researchPublicIPs") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(researchPublicIPs, forKey: "researchPublicIPs") }
+    }
+
+    func canResearch(_ connection: Connection) -> Bool {
+        connection.researchable || (researchPublicIPs && connection.publicResearchIP != nil)
+    }
+
     @Published var provider:Provider = .openAI { didSet { UserDefaults.standard.set(provider.rawValue,forKey:"provider"); model = UserDefaults.standard.string(forKey:"model.\(provider.rawValue)") ?? provider.defaultModel } }
     @Published var model = Provider.openAI.defaultModel { didSet { UserDefaults.standard.set(model,forKey:"model.\(provider.rawValue)") } }
-    @Published var planAccount = UserDefaults.standard.string(forKey:"planAccount") ?? "" { didSet { UserDefaults.standard.set(planAccount,forKey:"planAccount"); planModels = []; catalogAccount = "" } }
+    @Published var planAccount = UserDefaults.standard.string(forKey:"planAccount") ?? "" { didSet { UserDefaults.standard.set(planAccount,forKey:"planAccount"); planModels = []; catalogAccount = ""; planCatalogFailed = false } }
     @Published var planAccounts:[PlanAccount] = []
     @Published var planModels:[PlanModel] = []
     private var catalogAccount = ""
@@ -35,7 +43,30 @@ import UserNotifications
     @Published var planBusy = false
     @Published var planStatus = ""
     func loadPlan() { Task { planAccounts = await ChatGPTPlan.shared.accounts(); if !planAccount.isEmpty { await refreshPlanModels() } } }
-    func refreshPlanModels() async { let id = planAccount; planModels = []; catalogAccount = ""; guard !id.isEmpty else { return }; do { let list = try await ChatGPTPlan.shared.models(id); guard planAccount == id else { return }; planModels = list; catalogAccount = id; if provider == .chatGPT && !list.contains(where:{$0.id == model}) { model = list.first?.id ?? "" }; planStatus = "Model catalog loaded." } catch { if planAccount == id { planStatus = error.localizedDescription } } }
+    @Published private(set) var planCatalogFailed = false
+
+    func refreshPlanModels() async {
+        let id = planAccount
+        planCatalogFailed = false
+        planModels = []
+        catalogAccount = ""
+        guard !id.isEmpty else { return }
+        do {
+            let list = try await ChatGPTPlan.shared.models(id)
+            guard planAccount == id else { return }
+            planModels = list
+            catalogAccount = id
+            if provider == .chatGPT && !list.contains(where: { $0.id == model }) {
+                model = list.first?.id ?? ""
+            }
+            planCatalogFailed = list.isEmpty
+            planStatus = list.isEmpty ? "This account returned no models." : "Model catalog loaded."
+        } catch {
+            guard planAccount == id else { return }
+            planCatalogFailed = true
+            planStatus = error.localizedDescription
+        }
+    }
     func connectPlan(existing:String?) { guard !planBusy else { return }; planBusy = true; planStatus = "Complete sign-in in your browser…"; Task { defer { planBusy = false }; do { let id = try await ChatGPTPlan.shared.signIn(existing:existing); planAccounts = await ChatGPTPlan.shared.accounts(); planAccount = id; await refreshPlanModels() } catch { planStatus = error.localizedDescription } } }
     func disconnectPlan() { guard !planBusy else { return }; let id = planAccount; planBusy = true; Task { defer { planBusy = false }; do { try await ChatGPTPlan.shared.signOut(id); planStatus = "Signed out." } catch { planStatus = error.localizedDescription }; planAccounts = await ChatGPTPlan.shared.accounts(); planModels = []; catalogAccount = "" } }
     @Published var loginEnabled = false
@@ -119,11 +150,11 @@ import UserNotifications
     }
 
     private var researchQueue: [LiveAlert] {
-        pending.filter { $0.connection.researchable && advice[$0.id] == nil && !busy.contains($0.id) }
+        pending.filter { canResearch($0.connection) && advice[$0.id] == nil && !busy.contains($0.id) }
     }
 
     func researchStatus(for entry: LiveAlert) -> String {
-        if !entry.connection.researchable { return "Local review" }
+        if !canResearch(entry.connection) { return "Local review" }
         if busy.contains(entry.id) { return "Researching…" }
         if paused { return "Research paused" }
         if !autoResearch { return "Automatic research is off" }
@@ -139,10 +170,22 @@ import UserNotifications
 
     @Published private var needsAPIKey = false
 
-    private func startNextResearch() {
+    func canRetryResearch(_ id: UUID) -> Bool {
+        !paused && autoResearch && busy.isEmpty && requestCount < 40 &&
+        !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        (provider != .chatGPT || planReady) &&
+        researchFailures.contains(id) && alerts.contains { $0.id == id && canResearch($0.connection) }
+    }
+
+    func retryResearch(_ id: UUID) {
+        guard canRetryResearch(id) else { return }
+        startNextResearch(retrying: id)
+    }
+
+    private func startNextResearch(retrying id: UUID? = nil) {
         guard !paused, autoResearch, busy.isEmpty,
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let entry = researchQueue.first else { return }
+              let entry = id == nil ? researchQueue.first : alerts.first(where: { $0.id == id }) else { return }
         let connection = entry.connection
         if connection.name == "LuLu AI Companion" {
             advice[entry.id] = .review("Check access to your configured AI provider in LuLu.")
@@ -159,27 +202,57 @@ import UserNotifications
             needsAPIKey = key.isEmpty
             guard !key.isEmpty else { return }
         }
-        let cacheKey = ["rules-v1",p.rawValue,p == .chatGPT ? account : "",m,connection.name,connection.normalizedHost,connection.port].joined(separator:"|")
-        if let cached = cache[cacheKey], Date().timeIntervalSince(cached.date) < 86400 {
+        let cacheKey = ["rules-v2",p.rawValue,p == .chatGPT ? account : "",m,connection.name,connection.normalizedHost,connection.port].joined(separator:"|")
+        if id == nil, let cached = cache[cacheKey], Date().timeIntervalSince(cached.date) < 86400 {
             advice[entry.id] = cached.advice
             syncNotifications()
             return
         }
         guard requestCount < 40 else { return }
         let c = connection
+        researchFailures.remove(entry.id)
+        advice.removeValue(forKey: entry.id)
         requestCount += 1; busy.insert(entry.id); Diagnostics.shared.add("Research", "Alert \(entry.id.uuidString.prefix(8)) · research started")
         Task {
             defer { busy.remove(entry.id); syncNotifications() }
-            do { let credential = p == .chatGPT ? try await ChatGPTPlan.shared.token(account) : key; let a = try await ResearchClient.analyze(c,provider:p,model:m,key:credential); if alerts.contains(where:{$0.id == entry.id}) { advice[entry.id] = a; recordRecommendation(entry, advice: a) }; cache[cacheKey] = Cached(date:Date(),advice:a); cache = cache.filter { Date().timeIntervalSince($0.value.date) < 86400 }; try store?.write("research",cache) }
-            catch { Diagnostics.shared.add("Research", "Alert \(entry.id.uuidString.prefix(8)) · failed: \(diagnosticError(error))", level:"Error"); if alerts.contains(where:{$0.id == entry.id}) { researchFailures.insert(entry.id); advice[entry.id] = .review(error.localizedDescription) } }
+            do {
+                let credential = p == .chatGPT ? try await ChatGPTPlan.shared.token(account) : key
+                guard autoResearch, !paused, canResearch(c), provider == p, model == m,
+                      p != .chatGPT || planAccount == account,
+                      alerts.contains(where: { $0.id == entry.id }) else { return }
+                let result = try await ResearchClient.analyze(
+                    c, provider: p, model: m, key: credential, allowPublicIP: researchPublicIPs
+                )
+                if alerts.contains(where: { $0.id == entry.id }) {
+                    advice[entry.id] = result
+                    recordRecommendation(entry, advice: result)
+                }
+                cache[cacheKey] = Cached(date: Date(), advice: result)
+                cache = cache.filter { Date().timeIntervalSince($0.value.date) < 86400 }
+                do { try store?.write("research", cache) }
+                catch { notice = "Could not save the research cache." }
+            } catch {
+                let detail = diagnosticError(error)
+                Diagnostics.shared.add("Research", "Alert \(entry.id.uuidString.prefix(8)) · failed: \(detail)", level: "Error")
+                if alerts.contains(where: { $0.id == entry.id }) {
+                    researchFailures.insert(entry.id)
+                    advice[entry.id] = .review(error.localizedDescription)
+                }
+                recordAudit(Audit(label: entry.connection.label, action: "error",
+                                  detail: "Research failed (\(detail)).", alertID: entry.id))
+            }
         }
     }
     private func recordRecommendation(_ entry: LiveAlert, advice: Advice) {
-        history.insert(Audit(label: entry.connection.label, action: "recommendation",
-                             detail: "AI suggested " + advice.modelVerdict.rawValue + ".", advice: advice), at: 0)
+        recordAudit(Audit(label: entry.connection.label, action: "recommendation",
+                          detail: "AI suggested " + advice.action.rawValue + ".", advice: advice))
+    }
+
+    private func recordAudit(_ entry: Audit) {
+        history.insert(entry, at: 0)
         history = Array(history.prefix(1000))
         do { try store?.write("history", history) }
-        catch { notice = "Could not save the recommendation to history." }
+        catch { notice = "Could not save research activity to history." }
     }
 
     func clearHistory() { do { try store?.write("history",[Audit]()); history = [] } catch { notice = error.localizedDescription } }
